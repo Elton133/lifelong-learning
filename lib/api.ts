@@ -1,5 +1,5 @@
-import axios, { AxiosRequestConfig } from 'axios';
-import { supabase } from './supabase';
+import axios, { AxiosRequestConfig, AxiosError } from 'axios';
+import { supabase } from './supabase/client';
 import type {
   Profile,
   UserSkill,
@@ -13,6 +13,7 @@ import type {
 
 // Backend API URL - used for server-side operations when needed
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
+import { API_CONFIG, ERROR_MESSAGES } from './constants';
 
 // Axios client for backend API calls (used for operations that require server processing)
 export const apiClient = axios.create({
@@ -20,28 +21,113 @@ export const apiClient = axios.create({
   headers: {
     'Content-Type': 'application/json',
   },
+  timeout: API_CONFIG.REQUEST_TIMEOUT,
 });
 
-// Helper function for backend API calls using axios
+// Request interceptor - Add auth token
+apiClient.interceptors.request.use(
+  async (config) => {
+    // Get auth token from Supabase
+    if (typeof window !== 'undefined') {
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        if (session?.access_token) {
+          config.headers.Authorization = `Bearer ${session.access_token}`;
+        }
+      } catch (error) {
+        // Silently fail - request will proceed without token
+        if (process.env.NODE_ENV === 'development') {
+          console.warn('[API] Failed to get auth token:', error);
+        }
+      }
+    }
+    return config;
+  },
+  (error) => {
+    return Promise.reject(error);
+  }
+);
+
+// Response interceptor - Handle errors globally
+apiClient.interceptors.response.use(
+  (response) => response,
+  async (error: AxiosError) => {
+    const originalRequest = error.config as AxiosRequestConfig & { _retry?: boolean };
+
+    // Handle 401 Unauthorized - token might be expired
+    if (error.response?.status === 401 && !originalRequest._retry) {
+      originalRequest._retry = true;
+      
+      try {
+        // Try to refresh the session
+        if (typeof window !== 'undefined') {
+          const { data: { session } } = await supabase.auth.refreshSession();
+          if (session?.access_token && originalRequest.headers) {
+            originalRequest.headers.Authorization = `Bearer ${session.access_token}`;
+            return apiClient(originalRequest);
+          }
+        }
+      } catch (refreshError) {
+        // Refresh failed - redirect to login
+        if (typeof window !== 'undefined') {
+          window.location.href = '/login';
+        }
+        return Promise.reject(refreshError);
+      }
+    }
+
+    return Promise.reject(error);
+  }
+);
+
+// Retry logic helper
+async function retryRequest<T>(
+  requestFn: () => Promise<T>,
+  retries = API_CONFIG.RETRY_ATTEMPTS,
+  delay = API_CONFIG.RETRY_DELAY
+): Promise<T> {
+  try {
+    return await requestFn();
+  } catch (error) {
+    if (retries > 0 && axios.isAxiosError(error)) {
+      // Only retry on network errors or 5xx errors
+      if (!error.response || (error.response.status >= 500 && error.response.status < 600)) {
+        await new Promise(resolve => setTimeout(resolve, delay));
+        return retryRequest(requestFn, retries - 1, delay * 2); // Exponential backoff
+      }
+    }
+    throw error;
+  }
+}
+
+// Helper function for backend API calls using axios with retry logic
 async function fetchAPI<T>(endpoint: string, options?: AxiosRequestConfig): Promise<ApiResponse<T>> {
   try {
-    const response = await apiClient.request<T>({
+    const response = await retryRequest(() => apiClient.request<T>({
       url: endpoint,
       ...options,
-    });
+    }));
     return { data: response.data };
   } catch (error) {
     if (axios.isAxiosError(error)) {
-      return { error: error.response?.data?.message || error.message || 'An error occurred' };
+      const message = error.response?.data?.message || error.message || ERROR_MESSAGES.UNKNOWN_ERROR;
+      return { error: message };
     }
-    return { error: 'Network error' };
+    return { error: ERROR_MESSAGES.NETWORK_ERROR };
   }
 }
 
 // SWR fetcher using axios for backend API calls
-const swrFetcher = async <T>(url: string): Promise<T> => {
-  const response = await apiClient.get<T>(url);
-  return response.data;
+export const swrFetcher = async <T>(url: string): Promise<T> => {
+  try {
+    const response = await retryRequest(() => apiClient.get<T>(url));
+    return response.data;
+  } catch (error) {
+    if (axios.isAxiosError(error)) {
+      throw new Error(error.response?.data?.message || error.message || ERROR_MESSAGES.FAILED_TO_LOAD);
+    }
+    throw new Error(ERROR_MESSAGES.NETWORK_ERROR);
+  }
 };
 
 // ============================================================================
@@ -645,4 +731,4 @@ export const insightsAPI = {
   },
 };
 
-export { fetchAPI, swrFetcher };
+export { fetchAPI };

@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { ToastProvider } from "@/contexts/ToastContext";
 import { ThemeProvider } from "@/contexts/ThemeContext";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 import PWAInstaller from "@/components/pwa/PWAInstaller";
 import ServiceWorkerRegistration from "@/components/pwa/ServiceWorkerRegistration";
 
@@ -49,13 +50,15 @@ export default function RootLayout({
         <meta name="apple-mobile-web-app-title" content="Lifelong Learning" />
       </head>
       <body className="antialiased font-sans">
-        <ThemeProvider>
-          <ToastProvider>
-            <ServiceWorkerRegistration />
-            <PWAInstaller />
-            {children}
-          </ToastProvider>
-        </ThemeProvider>
+        <ErrorBoundary>
+          <ThemeProvider>
+            <ToastProvider>
+              <ServiceWorkerRegistration />
+              <PWAInstaller />
+              {children}
+            </ToastProvider>
+          </ThemeProvider>
+        </ErrorBoundary>
       </body>
     </html>
   );

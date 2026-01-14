@@ -1,7 +1,9 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { apiClient } from '@/lib/api';
+import { useToast } from '@/contexts/ToastContext';
+import { ERROR_MESSAGES, SUCCESS_MESSAGES } from '@/lib/constants';
 import type { UserPreferences } from '@/types/database';
 
 type CallPreferences = Pick<
@@ -11,7 +13,9 @@ type CallPreferences = Pick<
 >;
 
 export default function VoiceCallSettings() {
+  const toast = useToast();
   const [loading, setLoading] = useState(true);
+  const [updating, setUpdating] = useState(false);
   const [preferences, setPreferences] = useState<CallPreferences>({
     calls_enabled: false,
     call_time_start: '10:00:00',
@@ -25,29 +29,35 @@ export default function VoiceCallSettings() {
     loadPreferences();
   }, []);
 
-  const loadPreferences = async () => {
+  const loadPreferences = useCallback(async () => {
     try {
       const response = await apiClient.get('/api/calls/preferences');
       if (response.data) {
         setPreferences(response.data);
       }
     } catch (error) {
-      console.error('Failed to load preferences:', error);
+      const message = error instanceof Error ? error.message : ERROR_MESSAGES.FAILED_TO_LOAD;
+      toast.error('Failed to Load', message);
     } finally {
       setLoading(false);
     }
-  };
+  }, [toast]);
 
-  const updatePreferences = async (updates: Partial<CallPreferences>) => {
+  const updatePreferences = useCallback(async (updates: Partial<CallPreferences>) => {
+    setUpdating(true);
     try {
       await apiClient.patch('/api/calls/preferences', updates);
-      setPreferences({ ...preferences, ...updates });
+      setPreferences(prev => ({ ...prev, ...updates }));
+      toast.success('Success', SUCCESS_MESSAGES.PREFERENCES_UPDATED);
     } catch (error) {
-      console.error('Failed to update preferences:', error);
+      const message = error instanceof Error ? error.message : ERROR_MESSAGES.FAILED_TO_UPDATE;
+      toast.error('Update Failed', message);
+    } finally {
+      setUpdating(false);
     }
-  };
+  }, [toast]);
 
-  const toggleQuietDay = async (day: string) => {
+  const toggleQuietDay = useCallback(async (day: string) => {
     const quietDays = preferences.quiet_days || [];
     const updated: Partial<CallPreferences> = {
       quiet_days: quietDays.includes(day)
@@ -56,7 +66,7 @@ export default function VoiceCallSettings() {
     };
     
     await updatePreferences(updated);
-  };
+  }, [preferences.quiet_days, updatePreferences]);
 
   if (loading) {
     return <div className="text-center py-8">Loading preferences...</div>;
@@ -75,6 +85,7 @@ export default function VoiceCallSettings() {
               type="checkbox"
               checked={preferences.calls_enabled}
               onChange={(e) => updatePreferences({ calls_enabled: e.target.checked })}
+              disabled={updating}
               className="sr-only peer"
             />
             <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-blue-300 dark:peer-focus:ring-blue-800 rounded-full peer dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-gray-600 peer-checked:bg-blue-600"></div>
@@ -113,10 +124,9 @@ export default function VoiceCallSettings() {
                     name="frequency"
                     value={freq}
                     checked={preferences.call_frequency === freq}
-                    onChange={(e) => updatePreferences({ call_frequency: e.target.value as | 'daily'| 'weekly'
-        | 'biweekly'
-        | 'never', })}
-                    className="w-4 h-4 text-blue-600 focus:ring-blue-500"
+                    onChange={(e) => updatePreferences({ call_frequency: e.target.value as 'daily' | 'weekly' | 'biweekly' | 'never' })}
+                    disabled={updating}
+                    className="w-4 h-4 text-blue-600 focus:ring-blue-500 disabled:opacity-50"
                   />
                   <span className="ml-2 text-sm capitalize">{freq}</span>
                 </label>
@@ -134,7 +144,8 @@ export default function VoiceCallSettings() {
               <select
                 value={preferences.preferred_call_duration}
                 onChange={(e) => updatePreferences({ preferred_call_duration: parseInt(e.target.value) })}
-                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md focus:ring-blue-500 focus:border-blue-500"
+                disabled={updating}
+                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md focus:ring-blue-500 focus:border-blue-500 disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <option value={30}>30 seconds - Quick tip</option>
                 <option value={60}>60 seconds - Brief lesson</option>
@@ -154,7 +165,8 @@ export default function VoiceCallSettings() {
                   type="time"
                   value={preferences.call_time_start.slice(0, 5)}
                   onChange={(e) => updatePreferences({ call_time_start: `${e.target.value}:00` })}
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md focus:ring-blue-500 focus:border-blue-500"
+                  disabled={updating}
+                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md focus:ring-blue-500 focus:border-blue-500 disabled:opacity-50 disabled:cursor-not-allowed"
                 />
               </div>
               <div>
@@ -163,7 +175,8 @@ export default function VoiceCallSettings() {
                   type="time"
                   value={preferences.call_time_end.slice(0, 5)}
                   onChange={(e) => updatePreferences({ call_time_end: `${e.target.value}:00` })}
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md focus:ring-blue-500 focus:border-blue-500"
+                  disabled={updating}
+                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md focus:ring-blue-500 focus:border-blue-500 disabled:opacity-50 disabled:cursor-not-allowed"
                 />
               </div>
             </div>
@@ -180,7 +193,8 @@ export default function VoiceCallSettings() {
                 <button
                   key={day}
                   onClick={() => toggleQuietDay(day)}
-                  className={`px-3 py-1 rounded-full text-sm font-medium transition-colors ${
+                  disabled={updating}
+                  className={`px-3 py-1 rounded-full text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
                     quietDays.includes(day)
                       ? 'bg-blue-600 text-white'
                       : 'bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300'

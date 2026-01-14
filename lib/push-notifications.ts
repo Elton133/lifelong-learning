@@ -3,7 +3,7 @@
  * Handles push notification subscriptions and permissions
  */
 
-import { supabase } from './supabase';
+import { supabase } from './supabase/client';
 
 /**
  * Extended NotificationOptions to include vibrate pattern

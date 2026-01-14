@@ -16,7 +16,9 @@ interface BeforeInstallPromptEvent extends Event {
 export async function registerServiceWorker(): Promise<ServiceWorkerRegistration | null> {
   // SSR guard
   if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) {
-    console.warn('Service Workers are not supported in this environment');
+    if (process.env.NODE_ENV === 'development') {
+      console.warn('[PWA] Service Workers are not supported in this environment');
+    }
     return null;
   }
   
@@ -25,7 +27,9 @@ export async function registerServiceWorker(): Promise<ServiceWorkerRegistration
       scope: '/',
     });
     
-    console.log('Service Worker registered successfully:', registration.scope);
+    if (process.env.NODE_ENV === 'development') {
+      console.log('[PWA] Service Worker registered successfully:', registration.scope);
+    }
     
     // Check for updates
     registration.addEventListener('updatefound', () => {
@@ -34,10 +38,12 @@ export async function registerServiceWorker(): Promise<ServiceWorkerRegistration
         newWorker.addEventListener('statechange', () => {
           if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
             // New service worker available
-            console.log('New service worker available');
-            // Optionally show update notification to user
-            if (typeof window !== 'undefined' && window.confirm('New version available! Reload to update?')) {
-              window.location.reload();
+            if (process.env.NODE_ENV === 'development') {
+              console.log('[PWA] New service worker available');
+            }
+            // Dispatch custom event for UI to handle
+            if (typeof window !== 'undefined') {
+              window.dispatchEvent(new CustomEvent('sw-update-available'));
             }
           }
         });
@@ -46,7 +52,7 @@ export async function registerServiceWorker(): Promise<ServiceWorkerRegistration
     
     return registration;
   } catch (error) {
-    console.error('Service Worker registration failed:', error);
+    console.error('[PWA] Service Worker registration failed:', error);
     return null;
   }
 }

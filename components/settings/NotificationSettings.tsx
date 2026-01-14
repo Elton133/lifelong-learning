@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { 
   subscribeToPushNotifications, 
   unsubscribeFromPushNotifications,
@@ -10,6 +10,8 @@ import {
   testPushNotification
 } from '@/lib/push-notifications';
 import { apiClient } from '@/lib/api';
+import { useToast } from '@/contexts/ToastContext';
+import { ERROR_MESSAGES, SUCCESS_MESSAGES } from '@/lib/constants';
 import type { UserPreferences } from '@/types/database';
 
 type NotificationPreferences = Pick<
@@ -19,7 +21,9 @@ type NotificationPreferences = Pick<
 >;
 
 export default function NotificationSettings() {
+  const toast = useToast();
   const [loading, setLoading] = useState(true);
+  const [updating, setUpdating] = useState(false);
   const [preferences, setPreferences] = useState<NotificationPreferences>({
     notifications_enabled: true,
     push_enabled: true,
@@ -41,63 +45,89 @@ export default function NotificationSettings() {
     setPermission(getNotificationPermission());
   }, []);
 
-  const loadPreferences = async () => {
+  const loadPreferences = useCallback(async () => {
     try {
       const response = await apiClient.get('/api/notifications/preferences');
       if (response.data) {
         setPreferences(response.data);
       }
     } catch (error) {
-      console.error('Failed to load preferences:', error);
+      const message = error instanceof Error ? error.message : ERROR_MESSAGES.FAILED_TO_LOAD;
+      toast.error('Failed to Load', message);
     } finally {
       setLoading(false);
     }
-  };
+  }, [toast]);
 
-  const updatePreferences = async (updates: Partial<NotificationPreferences>) => {
+  const updatePreferences = useCallback(async (updates: Partial<NotificationPreferences>) => {
+    setUpdating(true);
     try {
       await apiClient.patch('/api/notifications/preferences', updates);
-      setPreferences({ ...preferences, ...updates });
+      setPreferences(prev => ({ ...prev, ...updates }));
+      toast.success('Success', SUCCESS_MESSAGES.PREFERENCES_UPDATED);
     } catch (error) {
-      console.error('Failed to update preferences:', error);
+      const message = error instanceof Error ? error.message : ERROR_MESSAGES.FAILED_TO_UPDATE;
+      toast.error('Update Failed', message);
+    } finally {
+      setUpdating(false);
     }
-  };
+  }, [toast]);
 
-  const handleEnableNotifications = async () => {
+  const handleEnableNotifications = useCallback(async () => {
     if (!isPushNotificationSupported()) {
-      alert('Push notifications are not supported in this browser');
+      toast.warning('Not Supported', 'Push notifications are not supported in this browser');
       return;
     }
 
-    const perm = await requestNotificationPermission();
-    setPermission(perm);
+    try {
+      const perm = await requestNotificationPermission();
+      setPermission(perm);
 
-    if (perm === 'granted') {
-      const subscription = await subscribeToPushNotifications();
-      if (subscription) {
-        setSubscribed(true);
-        await updatePreferences({ push_enabled: true });
+      if (perm === 'granted') {
+        const subscription = await subscribeToPushNotifications();
+        if (subscription) {
+          setSubscribed(true);
+          await updatePreferences({ push_enabled: true });
+          toast.success('Notifications Enabled', 'Push notifications have been enabled successfully');
+        } else {
+          toast.error('Subscription Failed', 'Failed to subscribe to push notifications');
+        }
+      } else if (perm === 'denied') {
+        toast.warning('Permission Denied', 'Please enable notifications in your browser settings');
       }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Failed to enable notifications';
+      toast.error('Enable Failed', message);
     }
-  };
+  }, [toast, updatePreferences]);
 
-  const handleDisableNotifications = async () => {
-    const success = await unsubscribeFromPushNotifications();
-    if (success) {
-      setSubscribed(false);
-      await updatePreferences({ push_enabled: false });
+  const handleDisableNotifications = useCallback(async () => {
+    try {
+      const success = await unsubscribeFromPushNotifications();
+      if (success) {
+        setSubscribed(false);
+        await updatePreferences({ push_enabled: false });
+        toast.success('Notifications Disabled', 'Push notifications have been disabled');
+      } else {
+        toast.error('Unsubscribe Failed', 'Failed to unsubscribe from push notifications');
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Failed to disable notifications';
+      toast.error('Disable Failed', message);
     }
-  };
+  }, [toast, updatePreferences]);
 
-  const handleTestNotification = async () => {
+  const handleTestNotification = useCallback(async () => {
     try {
       await testPushNotification();
+      toast.success('Test Sent', 'Test notification sent successfully');
     } catch (error) {
-      console.error('Failed to send test notification:', error);
+      const message = error instanceof Error ? error.message : 'Failed to send test notification';
+      toast.error('Test Failed', message);
     }
-  };
+  }, [toast]);
 
-  const toggleNotificationType = async (type: keyof UserPreferences['notification_types'], enabled: boolean) => {
+  const toggleNotificationType = useCallback(async (type: keyof UserPreferences['notification_types'], enabled: boolean) => {
     const updated: Partial<NotificationPreferences> = {
       notification_types: {
         ...preferences.notification_types,
@@ -105,9 +135,9 @@ export default function NotificationSettings() {
       },
     };
     await updatePreferences(updated);
-  };
+  }, [preferences.notification_types, updatePreferences]);
 
-  const toggleQuietDay = async (day: string) => {
+  const toggleQuietDay = useCallback(async (day: string) => {
     const quietDays = preferences.quiet_days || [];
     const updated: Partial<NotificationPreferences> = {
       quiet_days: quietDays.includes(day)
@@ -116,7 +146,7 @@ export default function NotificationSettings() {
     };
     
     await updatePreferences(updated);
-  };
+  }, [preferences.quiet_days, updatePreferences]);
 
   if (loading) {
     return <div className="text-center py-8">Loading preferences...</div>;
@@ -143,7 +173,8 @@ export default function NotificationSettings() {
           <div className="mb-4">
             <button
               onClick={handleEnableNotifications}
-              className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 transition-colors"
+              disabled={updating}
+              className="px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
               Enable Push Notifications
             </button>
@@ -156,7 +187,8 @@ export default function NotificationSettings() {
               <span className="text-sm font-medium">Push Notifications</span>
               <button
                 onClick={subscribed ? handleDisableNotifications : handleEnableNotifications}
-                className={`px-4 py-2 rounded-md transition-colors ${
+                disabled={updating}
+                className={`px-4 py-2 rounded-md transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
                   subscribed
                     ? 'bg-red-600 hover:bg-red-700 text-white'
                     : 'bg-green-600 hover:bg-green-700 text-white'
@@ -169,7 +201,8 @@ export default function NotificationSettings() {
             {subscribed && (
               <button
                 onClick={handleTestNotification}
-                className="text-sm text-blue-600 hover:text-blue-700 dark:text-blue-400"
+                disabled={updating}
+                className="text-sm text-blue-600 hover:text-blue-700 dark:text-blue-400 disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 Send Test Notification
               </button>
@@ -191,7 +224,8 @@ export default function NotificationSettings() {
                 type="checkbox"
                 checked={enabled}
                 onChange={(e) => toggleNotificationType(type as keyof UserPreferences['notification_types'], e.target.checked)}
-                className="w-4 h-4 text-blue-600 rounded focus:ring-blue-500"
+                disabled={updating}
+                className="w-4 h-4 text-blue-600 rounded focus:ring-blue-500 disabled:opacity-50"
               />
             </label>
           ))}
@@ -208,7 +242,8 @@ export default function NotificationSettings() {
               type="time"
               value={preferences.notification_time_start.slice(0, 5)}
               onChange={(e) => updatePreferences({ notification_time_start: `${e.target.value}:00` })}
-              className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md focus:ring-blue-500 focus:border-blue-500"
+              disabled={updating}
+              className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md focus:ring-blue-500 focus:border-blue-500 disabled:opacity-50 disabled:cursor-not-allowed"
             />
           </div>
           <div>
@@ -217,7 +252,8 @@ export default function NotificationSettings() {
               type="time"
               value={preferences.notification_time_end.slice(0, 5)}
               onChange={(e) => updatePreferences({ notification_time_end: `${e.target.value}:00` })}
-              className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md focus:ring-blue-500 focus:border-blue-500"
+              disabled={updating}
+              className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-md focus:ring-blue-500 focus:border-blue-500 disabled:opacity-50 disabled:cursor-not-allowed"
             />
           </div>
         </div>
@@ -231,7 +267,8 @@ export default function NotificationSettings() {
             <button
               key={day}
               onClick={() => toggleQuietDay(day)}
-              className={`px-3 py-1 rounded-full text-sm font-medium transition-colors ${
+              disabled={updating}
+              className={`px-3 py-1 rounded-full text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
                 quietDays.includes(day)
                   ? 'bg-blue-600 text-white'
                   : 'bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300'

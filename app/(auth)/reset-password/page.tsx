@@ -6,7 +6,7 @@ import { motion } from 'framer-motion';
 import { Lock, ArrowRight, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card';
-import { supabase } from '@/lib/supabase';
+import { supabase } from '@/lib/supabase/client';
 import { useToast } from '@/contexts/ToastContext';
 
 function ResetPasswordForm() {

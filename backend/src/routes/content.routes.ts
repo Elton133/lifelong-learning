@@ -37,22 +37,49 @@ router.get('/', async (req: Request, res: Response) => {
   try {
     const { skill, difficulty, type, category } = req.query;
     
+    // Validate query parameters
+    const allowedDifficulties = ['beginner', 'intermediate', 'advanced'];
+    const allowedTypes = ['video', 'text', 'interactive', 'quiz', 'sandbox'];
+    
+    if (difficulty && typeof difficulty === 'string' && !allowedDifficulties.includes(difficulty)) {
+      return res.status(400).json({ error: 'Invalid difficulty value' });
+    }
+    
+    if (type && typeof type === 'string' && !allowedTypes.includes(type)) {
+      return res.status(400).json({ error: 'Invalid content type' });
+    }
+    
+    // Validate UUID format for skill
+    if (skill && typeof skill === 'string') {
+      const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      if (!uuidRegex.test(skill)) {
+        return res.status(400).json({ error: 'Invalid skill ID format' });
+      }
+    }
+    
+    // Sanitize category input
+    if (category && typeof category === 'string') {
+      if (category.length > 100 || /[<>'"]/.test(category)) {
+        return res.status(400).json({ error: 'Invalid category value' });
+      }
+    }
+    
     if (!supabaseAdmin) {
       return res.status(503).json({ error: 'Database not configured' });
     }
     
     let query = supabaseAdmin.from('learning_content').select('*');
     
-    if (skill) {
-      query = query.contains('skill_ids', [skill as string]);
+    if (skill && typeof skill === 'string') {
+      query = query.contains('skill_ids', [skill]);
     }
-    if (difficulty) {
+    if (difficulty && typeof difficulty === 'string') {
       query = query.eq('difficulty', difficulty);
     }
-    if (type) {
+    if (type && typeof type === 'string') {
       query = query.eq('content_type', type);
     }
-    if (category) {
+    if (category && typeof category === 'string') {
       query = query.eq('category', category);
     }
     
