@@ -83,8 +83,8 @@ apiClient.interceptors.response.use(
 // Retry logic helper
 async function retryRequest<T>(
   requestFn: () => Promise<T>,
-  retries = API_CONFIG.RETRY_ATTEMPTS,
-  delay = API_CONFIG.RETRY_DELAY
+  retries: number = API_CONFIG.RETRY_ATTEMPTS,
+  delay: number = API_CONFIG.RETRY_DELAY
 ): Promise<T> {
   try {
     return await requestFn();
